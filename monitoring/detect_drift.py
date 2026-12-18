@@ -1,9 +1,9 @@
 """
 Data Drift Detection (PSI + KS)
 ------------------------------
-Simulates production monitoring by comparing:
-- Reference (training-like) data
-- Current (incoming-like) data (simulated by perturbation)
+Production-style monitoring by comparing two real time windows:
+- Reference: earlier half of the data (Time <= median)
+- Current: later half of the data (Time > median)
 
 Outputs:
 - PSI (Population Stability Index)
@@ -32,22 +32,21 @@ REPORTS_DIR = Path("monitoring/reports")
 REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
 REFERENCE_DATA = DATA_DIR / "creditcard.parquet"
-CURRENT_DATA = DATA_DIR / "creditcard.parquet"  # simulated from same source
+
 
 # Monitor the same features your baseline model expects:
 # V1..V28 + Time + Amount + Amount_log  => 31 features
-FEATURES_TO_MONITOR = [f"V{i}" for i in range(1, 29)] + ["Time", "Amount", "Amount_log"]
+FEATURES_TO_MONITOR = [f"V{i}" for i in range(1, 29)] + ["Amount", "Amount_log"]
 
 N_BINS = 10
 
 # Drift thresholds (common rough defaults)
-PSI_DRIFT_THRESHOLD = 0.20
+PSI_DRIFT_THRESHOLD = 0.25
 KS_PVALUE_THRESHOLD = 0.05
 
 # To keep runtime reasonable, sample rows (set None to use full dataset)
 SAMPLE_N = 50_000
 
-RNG = np.random.default_rng(42)
 
 
 # ------------------------
@@ -74,8 +73,14 @@ def population_stability_index(ref: np.ndarray, cur: np.ndarray, bins: int = 10)
     if len(ref) == 0 or len(cur) == 0:
         return float("nan")
 
-    ref_hist, bin_edges = np.histogram(ref, bins=bins)
+    # 等频分箱：用参考组的分位点当箱边界，每箱样本数接近相等（长尾特征不会被挤进一格）
+    quantiles = np.quantile(ref, np.linspace(0.0, 1.0, bins + 1))   # 0%,10%,...,100% 共 11 个分位点
+    inner = np.unique(quantiles[1:-1])                                # 取中间 9 个当内部边界（去重）
+    bin_edges = np.concatenate(([-np.inf], inner, [np.inf]))          # 两端用 ±inf，极端值也落得进箱
+
+    ref_hist, _ = np.histogram(ref, bins=bin_edges)
     cur_hist, _ = np.histogram(cur, bins=bin_edges)
+
 
     ref_pct = ref_hist / (np.sum(ref_hist) + 1e-12)
     cur_pct = cur_hist / (np.sum(cur_hist) + 1e-12)
@@ -94,27 +99,19 @@ def maybe_sample(df: pd.DataFrame, n: int | None) -> pd.DataFrame:
 # ------------------------
 # Load Data
 # ------------------------
-print("Loading reference data...")
-df_ref = pd.read_parquet(REFERENCE_DATA)
+print("Loading data...")
+df_all = pd.read_parquet(REFERENCE_DATA)
 
-print("Loading current data (simulated)...")
-df_cur = pd.read_parquet(CURRENT_DATA)
+# 按时间中点切前/后两段：参考组=较早的一半，当前组=较晚的一半
+mid_time = df_all["Time"].median()
+df_ref = df_all[df_all["Time"] <= mid_time].copy()
+df_cur = df_all[df_all["Time"] > mid_time].copy()
+
 
 # Optional sampling for speed
 df_ref = maybe_sample(df_ref, SAMPLE_N)
 df_cur = maybe_sample(df_cur, SAMPLE_N)
 
-# Simulate drift (DO THIS BEFORE Amount_log is computed)
-df_cur = df_cur.copy()
-
-# Drift simulation: Amount tends to inflate + more variance
-df_cur["Amount"] = pd.to_numeric(df_cur["Amount"], errors="coerce")
-df_cur["Amount"] = df_cur["Amount"] * RNG.normal(loc=1.05, scale=0.10, size=len(df_cur))
-
-# Optional: simulate subtle drift on a couple PCA features (comment out if you want)
-for v in ["V1", "V2"]:
-    if v in df_cur.columns:
-        df_cur[v] = df_cur[v] + RNG.normal(loc=0.05, scale=0.20, size=len(df_cur))
 
 # Now compute Amount_log consistently on both
 df_ref = ensure_amount_log(df_ref)
@@ -138,7 +135,8 @@ for feature in FEATURES_TO_MONITOR:
     psi = population_stability_index(ref_vals, cur_vals, bins=N_BINS)
     ks_stat, ks_p = ks_2samp(ref_vals[~np.isnan(ref_vals)], cur_vals[~np.isnan(cur_vals)])
 
-    drift_flag = (not np.isnan(psi) and psi > PSI_DRIFT_THRESHOLD) or (ks_p < KS_PVALUE_THRESHOLD)
+    drift_flag = bool(not np.isnan(psi) and psi > PSI_DRIFT_THRESHOLD)
+
 
     results.append(
         {

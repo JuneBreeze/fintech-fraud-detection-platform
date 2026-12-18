@@ -1,0 +1,91 @@
+{
+  "experiment": "out-of-time validation vs random stratified 80/20 holdout",
+  "design": {
+    "split": "Day-1 train: Time <= 86400s; Day-2 OOT test: Time > 86400s (no shuffle)",
+    "threshold_selection": "5-fold stratified CV OOF on Day-1 only; 101-point sweep, maximize net benefit = caught - alert*$5 - leaked",
+    "final_model": "XGBoost, same hyperparameters as train_xgb.py, trained on full Day-1",
+    "cost_fp_usd": 5.0,
+    "leakage_guard": "Day-2 labels used only in the final OOT evaluation, never for model fit or threshold selection"
+  },
+  "data": {
+    "total_rows": 284807,
+    "time_span_hours": 47.99777777777778,
+    "day1_train_rows": 144787,
+    "day1_train_fraud": 281,
+    "day2_oot_rows": 140020,
+    "day2_oot_fraud": 211
+  },
+  "random_holdout_reference": {
+    "split": "stratified 80/20 random, random_state=42 (existing artifacts)",
+    "test_rows": 56962,
+    "test_fraud": 98,
+    "pr_auc": 0.8678777517713573,
+    "roc_auc": 0.9818665085617815,
+    "threshold": 0.44,
+    "metrics_at_threshold": {
+      "threshold": 0.44,
+      "tp": 87,
+      "fp": 44,
+      "fn": 11,
+      "alert_volume": 131,
+      "alert_rate_pct": 0.2299778799901689,
+      "catch_rate_count": 0.8877551020408163,
+      "catch_rate_dollar": 0.8284159689166578,
+      "fraud_amount_total": 10644.93,
+      "fraud_amount_caught": 8818.429999999998,
+      "fraud_amount_leaked": 1826.5,
+      "operational_cost": 655.0,
+      "net_financial_benefit": 6336.9299999999985,
+      "precision_count": 0.6641221374045801
+    }
+  },
+  "oot": {
+    "cv_oof_pr_auc_day1": 0.8742295342228575,
+    "cv_oof_roc_auc_day1": 0.9668522796009456,
+    "selected_threshold": 0.11,
+    "pr_auc": 0.795535254462308,
+    "roc_auc": 0.9794420783751049,
+    "metrics_at_selected_threshold": {
+      "threshold": 0.11,
+      "tp": 177,
+      "fp": 319,
+      "fn": 34,
+      "alert_volume": 496,
+      "alert_rate_pct": 0.35423510927010426,
+      "catch_rate_count": 0.8388625592417062,
+      "catch_rate_dollar": 0.671638738124264,
+      "fraud_amount_total": 26888.86,
+      "fraud_amount_caught": 18059.6,
+      "fraud_amount_leaked": 8829.26,
+      "operational_cost": 2480.0,
+      "net_financial_benefit": 6750.339999999998,
+      "precision_count": 0.35685483870967744
+    },
+    "metrics_at_random_threshold_0_44": {
+      "threshold": 0.44,
+      "tp": 172,
+      "fp": 100,
+      "fn": 39,
+      "alert_volume": 272,
+      "alert_rate_pct": 0.1942579631481217,
+      "catch_rate_count": 0.8151658767772512,
+      "catch_rate_dollar": 0.6623583149304209,
+      "fraud_amount_total": 26888.86,
+      "fraud_amount_caught": 17810.059999999998,
+      "fraud_amount_leaked": 9078.8,
+      "operational_cost": 1360.0,
+      "net_financial_benefit": 7371.259999999998,
+      "precision_count": 0.6323529411764706
+    },
+    "oracle_on_oot_diagnostic_only": {
+      "threshold": 0.48,
+      "net_financial_benefit": 7401.259999999998,
+      "note": "uses OOT labels, upper-bound diagnostic only, NOT usable in production"
+    }
+  },
+  "gap_random_minus_oot": {
+    "pr_auc_delta": 0.07234249730904929,
+    "roc_auc_delta": 0.002424430186676596,
+    "net_benefit_delta_at_own_thresholds": -413.40999999999985
+  }
+}

@@ -40,24 +40,23 @@ def main() -> None:
         X, y, test_size=0.2, random_state=42, stratify=y
     )
 
-    # Class imbalance handling
+    # Class imbalance handling   处理不平衡的数据（欺诈的样本相较正常样本少很多）
     pos = int(y_train.sum())
     neg = int((y_train == 0).sum())
     scale_pos_weight = (neg / pos) if pos > 0 else 1.0
 
     model = xgb.XGBClassifier(
-        n_estimators=400,
-        max_depth=4,
-        learning_rate=0.05,
-        subsample=0.9,
-        colsample_bytree=0.9,
-        reg_lambda=1.0,
-        min_child_weight=1,
-        gamma=0.0,
+        n_estimators=400,       #预测器，，即树的个数为400
+        max_depth=4,            #最大深度，每棵树最深为4层
+        learning_rate=0.05,     #学习率
+        subsample=0.9,          #子样本，每棵树用 90% 的样本训练
+        colsample_bytree=0.9,   #每棵树用 90% 的特征
+        reg_lambda=1.0,         #L2正则化
+        min_child_weight=1,     #叶子节点最小样本权重和
+        gamma=0.0,              #分裂所需的最小损失减少
         objective="binary:logistic",
-        eval_metric="aucpr",
-        tree_method="hist",
-        n_jobs=-1,
+        tree_method="hist",     #直方图算法，训练更快
+        n_jobs=-1,              #用所有 CPU 核心
         scale_pos_weight=scale_pos_weight,
         random_state=42,
     )
@@ -70,7 +69,7 @@ def main() -> None:
 
     # default threshold 0.5
     preds = (proba >= 0.5).astype(int)
-    cm = confusion_matrix(y_test, preds).tolist()
+    cm = confusion_matrix(y_test, preds).tolist()   #这里只是顺便算一下 0.5 阈值的结果。真正的成本优化阈值在下一个脚本
 
     report = {
         "model": "xgboost",

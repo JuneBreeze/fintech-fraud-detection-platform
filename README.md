@@ -17,17 +17,19 @@ End-to-end ML system for imbalanced financial fraud detection — **XGBoost cham
 
 ## 📊 Headline numbers
 
-XGBoost champion at cost-optimum threshold **0.97**, evaluated on stratified 20% holdout:
+XGBoost champion at cost-optimum threshold **0.44**, evaluated on stratified 20% holdout:
 
 | Metric | Value | Context |
 |---|---|---|
-| **$-weighted catch rate** | **79.8%** | $8,496 of $10,645 fraud volume caught |
-| **Top-decile fraud capture** | **96%** | Top 10% of scores → 95.9% of all fraud · **9.6× lift** |
-| **Net financial benefit** | **$8,066** | After $430 operational cost on 86 alerts |
-| **Alert rate** | **0.15%** | 86 alerts of 56,962 transactions reviewed |
-| **PR-AUC / ROC-AUC** | **0.863 / 0.986** | XGBoost champion |
+| **$-weighted catch rate** | **82.8%** (95% CI 64.1–98.7%) | $8,818 of $10,645 fraud volume caught |
+| **Top-decile fraud capture** | **93.9%** (95% CI 88.8–98.0%) | Top 10% of scores → 93.9% of all fraud (98.7% of fraud $) · **9.4× lift** |
+| **Net financial benefit** | **$6,337** (95% CI $2,050–$11,610) | After $655 operational cost on 131 alerts (caught $8,818 − leaked $1,826 − cost $655) |
+| **Alert rate** | **0.230%** | 131 alerts of 56,962 transactions reviewed |
+| **PR-AUC / ROC-AUC** | **0.868** (95% CI 0.806–0.922) / 0.982 | XGBoost champion |
 | **Brier score** | **0.0009** | Probability calibration (lower is better) |
 | **Score KS statistic** | **0.91** | Class separation (higher is better) |
+
+> 95% CIs from stratified bootstrap (1,000 resamples) of the 20% holdout (`reports/bootstrap_ci.json`); wide intervals reflect the small number of fraud cases (98 in holdout).
 
 Baseline for comparison: Logistic Regression PR-AUC 0.72 / ROC-AUC 0.97. The XGBoost lift in PR-AUC matters because PR is the right metric for imbalanced data (0.17% fraud rate).
 
@@ -67,7 +69,7 @@ Drag the threshold slider in the sidebar; every metric recalculates live. Catch 
 
 ### Operations & Decile Lift — *"How concentrated is the fraud, and can my team handle the queue?"*
 
-The decile lift table — sorted by score, bucketed into 10 — shows where the fraud actually lives. Top decile captures 95.9% of fraud with 9.6× lift. Below it: alert sizing and analyst capacity planning, with FTE math against your configured cases-per-hour.
+The decile lift table — sorted by score, bucketed into 10 — shows where the fraud actually lives. Top decile captures 93.9% of fraud (98.7% of fraud dollars) with 9.4× lift. Below it: alert sizing and analyst capacity planning, with FTE math against your configured cases-per-hour.
 
 ![Decile lift table](docs/screenshots/03_decile_lift.png)
 
@@ -91,7 +93,7 @@ Production-style drift monitoring with **PSI** (bin-shift magnitude) and **KS** 
 
 ![Drift detection table](docs/screenshots/07_drift_monitoring.png)
 
-> ⚠️ *Drift here is simulated by perturbing a copy of the dataset to demonstrate the detection logic. In production this would compare a sliding window of live traffic against the training distribution.*
+> ⚠️ *Drift here compares the first vs second half of the 48-hour dataset (split at the Time median); no synthetic noise is added. In production this would compare a sliding window of live traffic against the training distribution.*
 
 ---
 
@@ -239,8 +241,8 @@ Outputs: `reports/business_metrics.json` (80 KB), `reports/decile_lift_table.csv
 ## ⚠️ Honest limitations
 
 - **Benchmark data** — Kaggle Credit Card Fraud, PCA-anonymized V1–V28. Patterns are real but feature names are abstract.
-- **9.6-hour holdout window** — the test set covers ~9.6 hours of transactions. Numbers in this README are **not annualized**.
-- **Drift is simulated** — the monitoring tab perturbs a copy of the dataset to demonstrate detection logic. In production, replace "current" with a sliding window of live traffic.
+- **48-hour holdout window** — the test set spans ~48 hours of transactions (span of the Time column). Numbers in this README are **not annualized**.
+- **Drift uses a real time split** — the monitoring tab compares the first half (reference) vs the second half (current) of the 48-hour data, split at the Time median. In production, replace "current" with a sliding window of live traffic.
 - **Cost parameters are configurable** — the defaults ($5 per FP, 1.0× leak multiplier) are illustrative; adjust the dashboard sidebar to your unit economics.
 - **No real-time scoring on Cloud** — the FastAPI scoring endpoint runs locally; the deployed Streamlit dashboard is read-only against pre-computed artifacts.
 - **Single-table benchmark** — no external data joins, no graph features, no behavioral history.

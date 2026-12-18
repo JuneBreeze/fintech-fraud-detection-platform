@@ -1,19 +1,19 @@
 {
   "model": "xgboost",
-  "features_path": "D:\\projects\\fintech-fraud-detection-platform\\data\\features\\creditcard_features.parquet",
+  "features_path": "D:\\WorkBuddy\\fintech-fraud\\fintech-fraud-detection-platform\\data\\features\\creditcard_features.parquet",
   "test_size": 0.2,
   "random_state": 42,
   "scale_pos_weight": 577.2868020304569,
-  "pr_auc": 0.8632345846672462,
-  "roc_auc": 0.9864424103912809,
+  "pr_auc": 0.8678777517713573,
+  "roc_auc": 0.9818665085617815,
   "confusion_matrix_threshold_0_5": [
     [
-      56824,
-      40
+      56825,
+      39
     ],
     [
-      14,
-      84
+      13,
+      85
     ]
   ],
   "threshold": 0.5,

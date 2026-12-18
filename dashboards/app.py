@@ -36,6 +36,8 @@ XGB_METRICS_JSON = REPORTS / "xgb_metrics.json"
 COST_JSON = REPORTS / "cost_threshold_optimum.json"
 DECILE_CSV = REPORTS / "decile_lift_table.csv"
 DRIFT_CSV = MONITORING_REPORTS / "data_drift_report.csv"
+API_REQUESTS_PARQUET = Path("monitoring/data/api_requests.parquet")
+
 
 # ---------------------------------------------------------------------------
 # Loaders
@@ -52,6 +54,16 @@ def load_csv(p: Path):
     if not p.exists():
         return None
     return pd.read_csv(p)
+
+
+@st.cache_data(ttl=30)
+def load_parquet(p: Path):
+    if not p.exists():
+        return None
+    try:
+        return pd.read_parquet(p)
+    except Exception:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -260,6 +272,8 @@ xgb_metrics_artifact = load_json(XGB_METRICS_JSON)
 cost_opt_artifact = load_json(COST_JSON)
 decile_df = load_csv(DECILE_CSV)
 drift_df = load_csv(DRIFT_CSV)
+api_requests_df = load_parquet(API_REQUESTS_PARQUET)
+
 
 if bm is None:
     st.error("Missing reports/business_metrics.json — run `python -m src.analytics.business_metrics`")
@@ -300,7 +314,7 @@ st.sidebar.header("Decision Controls")
 
 threshold = st.sidebar.slider(
     "Decision threshold",
-    min_value=0.00, max_value=1.00, value=0.97, step=0.01,
+    min_value=0.00, max_value=1.00, value=bm['thresholds']['cost_optimum']['threshold'], step=0.01,
     help="Score ≥ threshold ⇒ flag as fraud.",
 )
 cost_fp_usd = st.sidebar.number_input(
@@ -423,8 +437,8 @@ with TAB_EXEC:
     with hc2:
         st.markdown(f"""<div class="hero-callout">
         <div class="hero-callout-label">Cost-optimum net benefit</div>
-        <div class="hero-callout-value">${bm['thresholds']['cost_optimum_0.97']['net_financial_benefit']:,.0f}</div>
-        <div class="hero-callout-detail">at threshold 0.97 · ${bm['thresholds']['cost_optimum_0.97']['operational_cost']:,.0f} op cost</div>
+        <div class="hero-callout-value">${bm['thresholds']['cost_optimum']['net_financial_benefit']:,.0f}</div>
+        <div class="hero-callout-detail">at threshold {bm['thresholds']['cost_optimum']['threshold']:.2f} · ${bm['thresholds']['cost_optimum']['operational_cost']:,.0f} op cost</div>
         </div>""", unsafe_allow_html=True)
     with hc3:
         st.markdown(f"""<div class="hero-callout">
@@ -467,7 +481,7 @@ with TAB_EXEC:
     palette = {
         "high_recall_0.10": ("🟡 High Recall", "0.10"),
         "default_0.50":      ("🔵 Default", "0.50"),
-        "cost_optimum_0.97": ("🟢 Cost Optimum", "0.97"),
+        "cost_optimum":      ("🟢 Cost Optimum", f"{bm['thresholds']['cost_optimum']['threshold']:.2f}"),
     }
     for key, (label, thr_str) in palette.items():
         s = scenarios[key]
@@ -513,8 +527,8 @@ with TAB_EXEC:
     with lim1:
         st.markdown(
             "- **Benchmark data** — Kaggle Credit Card Fraud (PCA-anonymized V1-V28). Patterns are real, feature names are abstract.\n"
-            "- **9.6-hour holdout** — test set covers ~9.6 hours of transactions. Numbers are not annualized.\n"
-            "- **Drift is simulated** — the monitoring tab perturbs a copy of the dataset to demonstrate detection logic."
+            f"- **{bm['holdout_summary']['time_window_hours_approx']:.1f}-hour holdout** — test set covers ~{bm['holdout_summary']['time_window_hours_approx']:.1f} hours of transactions. Numbers are not annualized.\n"
+             "- **Drift uses a real time split** — monitoring compares the first vs second half of the 48-hour data (split at the Time median); no synthetic noise is added."
         )
     with lim2:
         st.markdown(
@@ -698,9 +712,11 @@ with TAB_MODEL:
 
     if cost_opt_artifact:
         st.info(
-            f"Pre-computed cost optimum: FN=${cost_opt_artifact['cost_config']['cost_fn']:.0f}, "
+            f"Pre-computed cost optimum (LogReg baseline, cost formula): FN=${cost_opt_artifact['cost_config']['cost_fn']:.0f}, "
             f"FP=${cost_opt_artifact['cost_config']['cost_fp']:.0f} → threshold **{cost_opt_artifact['best_threshold']:.2f}**, "
-            f"expected cost **${cost_opt_artifact['best_expected_cost']:,.0f}**."
+            f"expected cost **${cost_opt_artifact['best_expected_cost']:,.0f}**. "
+            f"Note: the business layer now uses the XGBoost net-benefit optimum "
+            f"**{bm['thresholds']['cost_optimum']['threshold']:.2f}** (different objective)."
         )
 
 # ============================================================================
@@ -708,7 +724,7 @@ with TAB_MODEL:
 # ============================================================================
 with TAB_SEG:
     st.markdown("### Performance by transaction amount")
-    st.caption("At threshold 0.97. Shows where the model is strong or weak by transaction size.")
+    st.caption(f"At threshold {bm['thresholds']['cost_optimum']['threshold']:.2f}. Shows where the model is strong or weak by transaction size.")
 
     seg_amt = bm.get("segment_by_amount_at_optimum", [])
     if seg_amt:
@@ -773,7 +789,7 @@ with TAB_SEG:
 with TAB_DRIFT:
     st.markdown("### Production drift monitoring (PSI + KS)")
     st.caption(
-        "Compares the training reference distribution to a current (simulated) distribution. "
+        "Compares the first half (reference) to the second half (current), split at the Time median. "
         "PSI: bin-shift magnitude. KS: distributional significance. In production, swap 'current' "
         "for a sliding window of live traffic."
     )
@@ -793,16 +809,26 @@ with TAB_DRIFT:
 
         n_flagged = int(drift_df["drift_flag"].sum())
         n_total = len(drift_df)
-        s1, s2, s3 = st.columns(3)
+        psi_num = pd.to_numeric(drift_df["psi"], errors="coerce")
+        n_watch = int(((psi_num > 0.10) & (psi_num <= 0.25)).sum())
+        n_stable = int((psi_num <= 0.10).sum())
+        s1, s2, s3, s4 = st.columns(4)
         s1.metric("Features monitored", n_total)
-        s2.metric("Flagged", n_flagged)
-        s3.metric("Stable", n_total - n_flagged)
+        s2.metric("Flagged (>0.25)", n_flagged)
+        s3.metric("Watch (0.10-0.25)", n_watch)
+        s4.metric("Stable (<=0.10)", n_stable)
+
 
         if n_flagged > 0:
-            st.markdown(f"""<div class="status-banner status-warn">
-            <span class="status-icon">●</span><div><div class="status-title">Drift detected</div>
-            <b>{n_flagged}</b> of {n_total} features flagged. PSI: &lt;0.10 stable, 0.10–0.25 watch, &gt;0.25 alert. (Drift simulated — see Honest Limitations.)
-            </div></div>""", unsafe_allow_html=True)
+            st.markdown(
+                f'<div class="status-banner status-warn">'
+                f'<span class="status-icon">●</span><div><div class="status-title">Drift detected</div>'
+                f'<b>{n_flagged}</b> of {n_total} features flagged. PSI: &lt;0.10 stable, 0.10–0.25 watch, &gt;0.25 alert. '
+                f'(Reference = first half, current = second half, split at Time median.)'
+                f'</div></div>',
+                unsafe_allow_html=True,
+            )
+
 
         d_display = d.copy()
         d_display["psi"] = d_display["psi"].map(lambda x: f"{x:.4f}" if pd.notna(x) else "n/a")
@@ -831,6 +857,33 @@ with TAB_DRIFT:
             xaxis=dict(gridcolor="#1F2937"), yaxis=dict(gridcolor="#1F2937"),
         )
         st.plotly_chart(fig, width="stretch")
+
+        # ---- Live API requests (online log written by api/app.py) ----
+        st.markdown("### Live API requests")
+        st.caption(
+            "Reads monitoring/data/api_requests.parquet written by api/app.py on every /predict call. "
+            "Loader TTL = 30s, so new requests appear after refresh."
+        )
+
+        if api_requests_df is None or len(api_requests_df) == 0:
+            st.info("No API requests logged yet — call POST /predict once and rerun after ~30s.")
+        else:
+            api = api_requests_df.copy()
+            api["timestamp_utc"] = pd.to_datetime(api["timestamp_utc"], errors="coerce")
+            n_req = len(api)
+            n_alert = int((api["predicted_label"] == 1).sum())
+            avg_score = float(api["proba_fraud"].mean())
+            a1, a2, a3, a4 = st.columns(4)
+            a1.metric("Requests logged", f"{n_req:,}")
+            a2.metric("Frauds flagged", f"{n_alert:,}")
+            a3.metric("Avg fraud score", f"{avg_score:.4f}")
+            a4.metric("Alert rate", f"{n_alert / max(n_req, 1) * 100:.2f}%")
+            latest = api.sort_values("timestamp_utc", ascending=False).head(10)
+            cols = [c for c in ["timestamp_utc", "threshold", "proba_fraud", "predicted_label"] if c in latest.columns]
+            st.dataframe(latest[cols], width="stretch", hide_index=True)
+            st.caption(f"Latest request: {api['timestamp_utc'].max()}")
+
+        
 
 # ---------------------------------------------------------------------------
 # Footer

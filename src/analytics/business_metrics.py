@@ -38,9 +38,20 @@ DEFAULTS = {
     "analyst_cases_per_hour": 12,
     "analyst_daily_capacity_per_fte": 96,
     "default_threshold": 0.5,
-    "cost_optimum_threshold": 0.97,
     "high_recall_threshold": 0.10,
 }
+
+OPT_THRESHOLD_JSON = REPORTS_DIR / "xgb_threshold_optimum.json"
+
+
+def load_optimum_threshold() -> float:
+    """读取 XGBoost 独立寻优得到的最优阈值；缺失则提示先跑寻优脚本。"""
+    if not OPT_THRESHOLD_JSON.exists():
+        raise FileNotFoundError(
+            f"Missing: {OPT_THRESHOLD_JSON}. "
+            "Run `python -m src.models.optimise_xgb_threshold` first."
+        )
+    return float(json.loads(OPT_THRESHOLD_JSON.read_text())["best_threshold"])
 
 
 def reconstruct_holdout() -> tuple[pd.DataFrame, pd.Series]:
@@ -78,7 +89,8 @@ def metrics_at_threshold(df: pd.DataFrame, threshold: float, cost_fp: float) -> 
     alert_volume = tp + fp
     total_tx = len(df)
     operational_cost = alert_volume * cost_fp
-    net_benefit = fraud_amt_caught - operational_cost
+    # 净收益 = 抓到金额 − 告警成本 − 漏损金额（完整损益口径，漏损计入损失）
+    net_benefit = fraud_amt_caught - operational_cost - fraud_amt_leaked
 
     return {
         "threshold": float(threshold),
@@ -212,10 +224,12 @@ def main() -> None:
         df.loc[df["y_true"] == 0, "score"],
     )
 
+    cost_opt_thr = load_optimum_threshold()  # 从 XGB 独立寻优结果读取最优阈值
+
     thresholds = {
         "high_recall_0.10": DEFAULTS["high_recall_threshold"],
         "default_0.50": DEFAULTS["default_threshold"],
-        "cost_optimum_0.97": DEFAULTS["cost_optimum_threshold"],
+        "cost_optimum": cost_opt_thr,
     }
     threshold_metrics = {
         name: metrics_at_threshold(df, thr, DEFAULTS["cost_fp_usd"])
@@ -226,8 +240,8 @@ def main() -> None:
     full_sweep = threshold_sweep(df, DEFAULTS["cost_fp_usd"], n_steps=101)
 
     decile_table = decile_lift_table(df)
-    seg_amount = segment_by_amount(df, DEFAULTS["cost_optimum_threshold"])
-    seg_hour = segment_by_hour(df, DEFAULTS["cost_optimum_threshold"])
+    seg_amount = segment_by_amount(df, cost_opt_thr)
+    seg_hour = segment_by_hour(df, cost_opt_thr)
 
     output = {
         "generated_from": "xgb.joblib on stratified 80/20 holdout (random_state=42)",
@@ -239,7 +253,7 @@ def main() -> None:
             "total_volume_usd": total_vol,
             "fraud_volume_usd": fraud_vol,
             "fraud_volume_pct_of_total": fraud_vol / total_vol * 100,
-            "time_window_hours_approx": 9.6,
+            "time_window_hours_approx": float((df["Time"].max()-df["Time"].min())/3600),
         },
         "model_quality": {
             "brier_score": brier,
@@ -262,8 +276,8 @@ def main() -> None:
     pd.DataFrame(decile_table).to_csv(REPORTS_DIR / "decile_lift_table.csv", index=False)
     print(f"Saved: {REPORTS_DIR / 'decile_lift_table.csv'}")
 
-    cost_opt = threshold_metrics["cost_optimum_0.97"]
-    print("\n=== HEADLINE (cost-optimum threshold 0.97) ===")
+    cost_opt = threshold_metrics["cost_optimum"]
+    print(f"\n=== HEADLINE (cost-optimum threshold {cost_opt_thr:.2f}) ===")
     print(f"$-weighted catch rate: {cost_opt['catch_rate_dollar']*100:.1f}%")
     print(f"Fraud $ caught:        ${cost_opt['fraud_amount_caught']:,.0f}")
     print(f"Fraud $ leaked:        ${cost_opt['fraud_amount_leaked']:,.0f}")

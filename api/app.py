@@ -16,7 +16,10 @@ from pydantic import BaseModel, Field
 # Config
 # -----------------------------
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-MODEL_PATH = PROJECT_ROOT / "models" / "baseline_logreg.joblib"
+MODEL_PATH = PROJECT_ROOT / "models" / "xgb.joblib"
+OPT_THRESHOLD_JSON = PROJECT_ROOT / "reports" / "xgb_threshold_optimum.json"
+DEFAULT_THRESHOLD = float(json.loads(OPT_THRESHOLD_JSON.read_text(encoding="utf-8"))["best_threshold"])
+
 
 # Monitoring / request logging (kept outside git via .gitignore)
 MONITORING_DATA = PROJECT_ROOT / "monitoring" / "data"
@@ -27,7 +30,7 @@ REQUEST_LOG_CSV = MONITORING_DATA / "api_requests.csv"
 app = FastAPI(
     title="FinTech Fraud Detection Platform API",
     version="1.0.0",
-    description="Real-time scoring API for an imbalanced fraud detection model (LogReg pipeline).",
+        description="Real-time scoring API for the XGBoost fraud champion model (default threshold loaded from reports/xgb_threshold_optimum.json).",
 )
 
 # Loaded on startup
@@ -59,7 +62,7 @@ class PredictRequest(BaseModel):
         },
     )
 
-    threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    threshold: float = Field(default=DEFAULT_THRESHOLD, ge=0.0, le=1.0)
 
 
 class PredictResponse(BaseModel):

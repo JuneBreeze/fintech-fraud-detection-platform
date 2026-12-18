@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pandas as pd
 
+'''基于已有的阈值扫描结果，用成本公式找到最优决策阈值。'''
 
-@dataclass(frozen=True)
+@dataclass(frozen=True)     #漏掉一笔欺诈的代价 = 误报 100 笔的代价
 class CostConfig:
     # Cost of missing a real fraud (false negative)
     cost_fn: float = 500.0

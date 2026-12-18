@@ -1,0 +1,17 @@
+{
+  "model": "xgb.joblib",
+  "objective": "maximize net financial benefit = caught - alert*cost_fp - leaked",
+  "cost_fp_usd": 5.0,
+  "best_threshold": 0.44,
+  "best_net_benefit": 6336.9299999999985,
+  "metrics_at_best": {
+    "tp": 87,
+    "fp": 44,
+    "fn": 11,
+    "alert_volume": 131,
+    "fraud_amount_caught": 8818.429999999998,
+    "fraud_amount_leaked": 1826.5,
+    "operational_cost": 655.0,
+    "catch_rate_dollar": 0.8284159689166578
+  }
+}

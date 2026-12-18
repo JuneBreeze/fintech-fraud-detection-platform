@@ -1,0 +1,56 @@
+{
+  "model": "lightgbm",
+  "features_path": "D:\\WorkBuddy\\fintech-fraud\\fintech-fraud-detection-platform\\data\\features\\creditcard_features.parquet",
+  "test_size": 0.2,
+  "random_state": 42,
+  "scale_pos_weight_selected": 1.0,
+  "scale_pos_weight_cv_results": {
+    "1.0": {
+      "mean_pr_auc": 0.8426,
+      "std_pr_auc": 0.0172
+    },
+    "5.0": {
+      "mean_pr_auc": 0.8278,
+      "std_pr_auc": 0.0097
+    },
+    "20.0": {
+      "mean_pr_auc": 0.8435,
+      "std_pr_auc": 0.0277
+    },
+    "50.0": {
+      "mean_pr_auc": 0.8148,
+      "std_pr_auc": 0.0128
+    },
+    "100.0": {
+      "mean_pr_auc": 0.8193,
+      "std_pr_auc": 0.0146
+    }
+  },
+  "pr_auc": 0.8521406613038809,
+  "roc_auc": 0.9776896971506668,
+  "confusion_matrix_threshold_0_5": [
+    [
+      56859,
+      5
+    ],
+    [
+      23,
+      75
+    ]
+  ],
+  "threshold": 0.5,
+  "n_test": 56962,
+  "positives_test": 98,
+  "best_threshold": 0.11,
+  "best_net_benefit": 6445.690000000001,
+  "metrics_at_best": {
+    "tp": 82,
+    "fp": 8,
+    "fn": 16,
+    "alert_volume": 90,
+    "fraud_amount_caught": 8770.310000000001,
+    "fraud_amount_leaked": 1874.62,
+    "operational_cost": 450.0,
+    "catch_rate_dollar": 0.8238955070629869
+  }
+}

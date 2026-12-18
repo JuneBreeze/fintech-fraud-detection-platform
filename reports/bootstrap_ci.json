@@ -1,0 +1,41 @@
+{
+  "method": "stratified bootstrap (positives and negatives resampled with replacement separately)",
+  "n_boot": 1000,
+  "seed": 42,
+  "threshold": 0.44,
+  "holdout": {
+    "n_transactions": 56962,
+    "n_fraud": 98
+  },
+  "metrics": {
+    "pr_auc": {
+      "point": 0.8678777517713573,
+      "bootstrap_mean": 0.8664749422947821,
+      "ci95_low": 0.8059832235035066,
+      "ci95_high": 0.9219460986968816,
+      "ci95_half_width": 0.0579814375966875
+    },
+    "catch_rate_dollar": {
+      "point": 0.8284159689166578,
+      "bootstrap_mean": 0.828119763609704,
+      "ci95_low": 0.6411622699277437,
+      "ci95_high": 0.9872226301644405,
+      "ci95_half_width": 0.17303018011834836
+    },
+    "net_financial_benefit": {
+      "point": 6336.9299999999985,
+      "bootstrap_mean": 6396.48029,
+      "ci95_low": 2049.5342500000006,
+      "ci95_high": 11609.523249999998,
+      "ci95_half_width": 4779.994499999999
+    },
+    "top_decile_capture_pct": {
+      "point": 93.87755102040816,
+      "bootstrap_mean": 93.84183673469387,
+      "ci95_low": 88.77551020408163,
+      "ci95_high": 97.95918367346938,
+      "ci95_half_width": 4.591836734693878
+    }
+  },
+  "note": "95% CI = 2.5%/97.5% percentile of bootstrap distribution. Wide intervals reflect only 98 fraud cases in the holdout; intervals describe sampling uncertainty, not model drift."
+}

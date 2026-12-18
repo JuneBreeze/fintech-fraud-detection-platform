@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-import math
+import numpy as np
 import pandas as pd
 
 
@@ -15,7 +15,8 @@ def main() -> None:
     df = pd.read_parquet(IN_PATH)
 
     # Simple, reproducible engineered feature
-    df["Amount_log"] = df["Amount"].clip(lower=0).apply(math.log1p)
+    df["Amount_log"] = np.log1p(df["Amount"].clip(lower=0))
+
 
     # Features: V1..V28 + Time + Amount + Amount_log
     feature_cols = [c for c in df.columns if c.startswith("V")] + ["Time", "Amount", "Amount_log"]
