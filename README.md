@@ -31,7 +31,17 @@ XGBoost champion at cost-optimum threshold **0.44**, evaluated on stratified 20%
 
 > 95% CIs from stratified bootstrap (1,000 resamples) of the 20% holdout (`reports/bootstrap_ci.json`); wide intervals reflect the small number of fraud cases (98 in holdout).
 
-Baseline for comparison: Logistic Regression PR-AUC 0.72 / ROC-AUC 0.97. The XGBoost lift in PR-AUC matters because PR is the right metric for imbalanced data (0.17% fraud rate).
+Baseline for comparison: Logistic Regression PR-AUC 0.72 / ROC-AUC 0.97. The XGBoost lift in PR-AUC matters because PR is the right metric for imbalanced data (0.17% fraud rate). A same-definition LightGBM check reached PR-AUC 0.852 / net benefit $6,446 vs XGBoost 0.868 / $6,337 — the gap sits inside the bootstrap CI, so XGBoost stays the champion.
+
+### Robustness checks (beyond the point estimates)
+
+| Check | What it does | Result | Reading |
+|---|---|---|---|
+| **Stratified bootstrap** (1,000 resamples, 98 fraud cases) | Resamples the holdout to quantify sampling uncertainty | PR-AUC 0.806–0.922 · $-catch 64.1–98.7% · net benefit $2,050–$11,610 | Intervals are wide — point estimates are not over-precise |
+| **Out-of-time split** (`src/models/validate_oot.py`) | Trains on day 1 only, picks the threshold from day-1 5-fold OOF scores, tests once on day 2 (140,020 transactions, 211 fraud cases) | PR-AUC 0.8679 → 0.7955 · ROC-AUC 0.9819 → 0.9794 · $-catch 82.8% → 67.2% · net benefit per test transaction $0.111 → $0.048 | The random 80/20 split is optimistic mainly in PR-AUC and dollar capture, not ROC-AUC; thresholds do not transfer (day-1 CV picked 0.11, yet the fixed 0.44 actually earned more out-of-time: $7,371 vs $6,750) → recalibrate thresholds on recent data before deployment |
+| **LightGBM same-definition comparison** (`src/models/train_lightgbm.py`) | Same split, features and net-benefit formula; `scale_pos_weight` chosen by 5-fold CV on the training split | PR-AUC 0.852 · ROC-AUC 0.978 · net benefit $6,446 on 90 alerts | Within the bootstrap CI of XGBoost (0.868 / 0.982 / $6,337 on 131 alerts) → keep XGBoost; LightGBM is sensitive to extreme positive weights (`spw≈577` dropped PR-AUC to 0.675) |
+
+> All three checks are read-only: they write their own JSON reports and do not alter the champion artifacts. The OOT result is a single split of a 48-hour dataset, so part of the gap reflects the smaller day-1 training set (145k vs 228k rows).
 
 ---
 
@@ -89,11 +99,13 @@ Performance by transaction amount and hour-of-day. Small transactions are the mo
 
 ### Monitoring & Drift — *"Is the production world still the world the model was trained on?"*
 
-Production-style drift monitoring with **PSI** (bin-shift magnitude) and **KS** (distributional significance). Color-coded severity flags per feature, with industry-standard thresholds (PSI <0.10 stable, 0.10–0.25 watch, >0.25 alert).
+Production-style drift monitoring with **PSI** (bin-shift magnitude, computed on **equal-frequency decile bins** placed at reference quantiles) and **KS** (distributional significance). Color-coded severity flags per feature, with industry-standard thresholds (PSI <0.10 stable, 0.10–0.25 watch, >0.25 alert).
 
 ![Drift detection table](docs/screenshots/07_drift_monitoring.png)
 
 > ⚠️ *Drift here compares the first vs second half of the 48-hour dataset (split at the Time median); no synthetic noise is added. In production this would compare a sliding window of live traffic against the training distribution.*
+
+**Current snapshot:** 30 monitored features → **8 flagged** (PSI > 0.25: V1, V3, V28, V25, V15, V5, V22, V11), **7 watch**, **15 stable**. Equal-frequency binning matters for long-tailed features: V1 has KS 0.41 but its equal-width PSI was only 0.025 (nearly all mass fell into one bin); with quantile bins its PSI is 1.417 and it ranks first. The 0.10 / 0.25 cut-offs are an industry convention — the PSI values themselves depend on the binning scheme.
 
 ---
 
@@ -152,11 +164,15 @@ fintech-fraud-detection-platform/
 │   ├── baseline_metrics.json           LR baseline
 │   ├── xgb_metrics.json                XGBoost champion
 │   ├── cost_threshold_optimum.json     Cost-based optimal threshold
+│   ├── xgb_threshold_optimum.json      Net-benefit optimum for XGBoost (0.44)
+│   ├── bootstrap_ci.json               Stratified bootstrap 95% CIs
+│   ├── oot_validation.json             Out-of-time (day 1 -> day 2) check
+│   ├── lightgbm_metrics.json           LightGBM same-definition comparison
 │   └── figures/                        PR/ROC/cost/comparison plots + dashboard screenshots
 └── src/
     ├── ingestion/                      Kaggle to Parquet pipeline
     ├── features/                       Feature engineering (Amount_log)
-    ├── models/                         Train LR + XGB, cost optimiser, model comparison
+    ├── models/                         Train LR + XGB (+ LightGBM check), threshold optimiser, bootstrap CI, OOT validation, model comparison
     ├── analytics/                      <- business_metrics.py (the consulting layer)
     └── validation/                     Schema checks for raw data
 ```
@@ -187,10 +203,16 @@ python src/features/build_features.py
 python src/models/train_baseline_logreg.py
 python src/models/train_xgb.py
 python src/models/cost_threshold_optimiser.py
+python -m src.models.optimise_xgb_threshold
 python src/models/make_baseline_plots.py
 python src/models/compare_models.py
 python monitoring/detect_drift.py
 python -m src.analytics.business_metrics
+
+# Optional read-only checks (each writes its own JSON report)
+python -m src.models.bootstrap_ci
+python -m src.models.validate_oot
+python -m src.models.train_lightgbm
 
 # 6) Launch the Streamlit dashboard
 streamlit run dashboards/app.py
@@ -243,6 +265,8 @@ Outputs: `reports/business_metrics.json` (80 KB), `reports/decile_lift_table.csv
 - **Benchmark data** — Kaggle Credit Card Fraud, PCA-anonymized V1–V28. Patterns are real but feature names are abstract.
 - **48-hour holdout window** — the test set spans ~48 hours of transactions (span of the Time column). Numbers in this README are **not annualized**.
 - **Drift uses a real time split** — the monitoring tab compares the first half (reference) vs the second half (current) of the 48-hour data, split at the Time median. In production, replace "current" with a sliding window of live traffic.
+- **Drift is monitored, not acted on** — 8 of 30 features flag PSI > 0.25 between the two halves, but no retraining trigger is wired; the out-of-time check above quantifies the performance drop instead.
+- **Out-of-time check is a single split** — day 1 → day 2 only (211 fraud cases), and the day-1 training set is half the size of the random split, so part of the PR-AUC gap reflects less training data rather than leakage alone.
 - **Cost parameters are configurable** — the defaults ($5 per FP, 1.0× leak multiplier) are illustrative; adjust the dashboard sidebar to your unit economics.
 - **No real-time scoring on Cloud** — the FastAPI scoring endpoint runs locally; the deployed Streamlit dashboard is read-only against pre-computed artifacts.
 - **Single-table benchmark** — no external data joins, no graph features, no behavioral history.
