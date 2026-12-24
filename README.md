@@ -2,14 +2,19 @@
 
 End-to-end ML system for imbalanced financial fraud detection — **XGBoost champion model** with **cost-based decisioning**, **$-weighted business metrics**, **decile lift analysis**, **segmentation**, and **PSI/KS drift monitoring**.
 
+> **Attribution:** This repository is a reproduction and improvement of [fahadamjad009/fintech-fraud-detection-platform](https://github.com/fahadamjad009/fintech-fraud-detection-platform) (MIT License, original work by Fahad Amjad). The original pipeline, dashboard and API layout are preserved; the following changes were made on top of it:
+>
+> - **Decision layer** — XGBoost threshold re-optimised on net benefit (0.97 → 0.44); net benefit now subtracts leaked fraud dollars; dashboard reads the threshold from the optimiser output instead of hard-coded values.
+> - **Business assumptions** — test-window duration computed from the `Time` column (9.6 h → 48 h), so the FTE requirement drops from 3.4 to 0.7 analysts.
+> - **Drift monitoring** — real time split (first vs second half) instead of synthetic noise, equal-frequency PSI bins, PSI-only flagging at 0.25 (30 features → 8 flagged).
+> - **Delivery** — API serves the XGBoost model with the 0.44 default threshold; dashboard reads live API request logs.
+> - **Validation** — stratified bootstrap 95% CIs, out-of-time (day 1 → day 2) check, and a same-definition LightGBM comparison.
+
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Streamlit](https://img.shields.io/badge/Streamlit-Live%20Demo-FF4B4B?logo=streamlit&logoColor=white)](https://fintech-fraud-detection.streamlit.app)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Scoring%20API-009688?logo=fastapi&logoColor=white)](api/app.py)
 [![XGBoost](https://img.shields.io/badge/XGBoost-Champion%20Model-FF6600)](src/models/train_xgb.py)
 [![Dataset](https://img.shields.io/badge/Dataset-Kaggle%20CC%20Fraud-20BEFF?logo=kaggle&logoColor=white)](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud)
-
-> **🚀 Live demo:** **[fintech-fraud-detection.streamlit.app](https://fintech-fraud-detection.streamlit.app)** — drag the threshold slider in the sidebar to see live business impact.
 
 ![Hero — Executive Summary at cost-optimum threshold](docs/screenshots/00_hero_executive.png)
 
@@ -63,7 +68,7 @@ A production-minded fraud detection pipeline on the Kaggle Credit Card Fraud ben
 
 ## 🖼️ Dashboard walkthrough
 
-The deployed Streamlit app has six tabs. Each is built to answer a specific question a fraud team would ask.
+The Streamlit dashboard has six tabs. Each is built to answer a specific question a fraud team would ask.
 
 ### Executive Summary — *"What's the state of the system right now?"*
 
@@ -155,7 +160,7 @@ fintech-fraud-detection-platform/
 ├── models/                             Trained .joblib artifacts (gitignored)
 ├── monitoring/
 │   ├── detect_drift.py                 PSI + KS drift detector
-│   └── reports/                        Drift report snapshots (committed for cloud demo)
+│   └── reports/                        Drift report snapshots (committed)
 ├── pipelines/
 │   └── run_ingestion.ps1               Windows ingestion runner
 ├── reports/
@@ -183,7 +188,7 @@ fintech-fraud-detection-platform/
 
 ```powershell
 # 1) Clone
-git clone https://github.com/fahadamjad009/fintech-fraud-detection-platform.git
+git clone https://github.com/JuneBreeze/fintech-fraud-detection-platform.git
 cd fintech-fraud-detection-platform
 
 # 2) Virtual env (Python 3.11+)
@@ -254,7 +259,7 @@ uvicorn api.app:app --reload --port 8000
 
 **101-point threshold sweep**
 - Every business metric pre-computed at thresholds 0.00 to 1.00 in 0.01 steps
-- Enables the dashboard slider to do live recomputation without loading the model on Cloud (read-only against pre-baked JSON)
+- Enables the dashboard slider to do live recomputation without loading the model in the dashboard process (read-only against pre-baked JSON)
 
 Outputs: `reports/business_metrics.json` (80 KB), `reports/decile_lift_table.csv`.
 
@@ -268,7 +273,7 @@ Outputs: `reports/business_metrics.json` (80 KB), `reports/decile_lift_table.csv
 - **Drift is monitored, not acted on** — 8 of 30 features flag PSI > 0.25 between the two halves, but no retraining trigger is wired; the out-of-time check above quantifies the performance drop instead.
 - **Out-of-time check is a single split** — day 1 → day 2 only (211 fraud cases), and the day-1 training set is half the size of the random split, so part of the PR-AUC gap reflects less training data rather than leakage alone.
 - **Cost parameters are configurable** — the defaults ($5 per FP, 1.0× leak multiplier) are illustrative; adjust the dashboard sidebar to your unit economics.
-- **No real-time scoring on Cloud** — the FastAPI scoring endpoint runs locally; the deployed Streamlit dashboard is read-only against pre-computed artifacts.
+- **Local-only serving** — both the FastAPI scoring endpoint and the Streamlit dashboard run locally; the dashboard is read-only against pre-computed artifacts.
 - **Single-table benchmark** — no external data joins, no graph features, no behavioral history.
 
 ---
@@ -279,7 +284,7 @@ Outputs: `reports/business_metrics.json` (80 KB), `reports/decile_lift_table.csv
 Python 3.11 · XGBoost (champion) · scikit-learn (baseline + utilities) · pandas · NumPy · pyarrow · SciPy · joblib
 
 **Apps & serving**
-Streamlit (dashboard, deployed on Streamlit Community Cloud) · FastAPI + Uvicorn (scoring endpoint) · Plotly + Matplotlib (visualizations)
+Streamlit (dashboard) · FastAPI + Uvicorn (scoring endpoint) · Plotly + Matplotlib (visualizations)
 
 **Quality & ops**
 Pydantic (request/response schemas) · python-dotenv (env config) · PSI + KS test (drift monitoring) · `pyproject.toml` PEP 621 metadata · MIT license
@@ -292,4 +297,4 @@ MIT — see [LICENSE](LICENSE).
 
 ---
 
-*Built by [Fahad Amjad](https://github.com/fahadamjad009). Designed to read as a fraud product team's actual operating tool, not a model card.*
+*Original project by [Fahad Amjad](https://github.com/fahadamjad009) (MIT License). Reproduction, fixes and added validation by Le Junchen ([@JuneBreeze](https://github.com/JuneBreeze)).*
